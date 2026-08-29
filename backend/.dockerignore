@@ -1,0 +1,9 @@
+bin/
+obj/
+staging/
+Secret-Key/
+*.user
+.vs/
+.vscode/
+.git
+backend.http

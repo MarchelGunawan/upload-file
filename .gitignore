@@ -1,0 +1,15 @@
+# Build
+[Bb]in/
+[Oo]bj/
+*.user
+
+# Rahasia — jangan pernah commit key / kredensial
+backend/Secret-Key/
+!backend/Secret-Key/.gitkeep
+
+# Staging file upload
+backend/staging/
+
+# IDE
+.vs/
+.idea/

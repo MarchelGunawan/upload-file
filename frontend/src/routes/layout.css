@@ -1,0 +1,87 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
+
+/* ---- Token semantik: satu tema auto (prefers-color-scheme), tidak ada section flip ---- */
+:root {
+	color-scheme: light dark;
+
+	--surface: #ffffff;
+	--surface-sunken: #f4f4f5;
+	--surface-elevated: #ffffff;
+	--border: #e4e4e7;
+	--border-strong: #d4d4d8;
+	--text: #18181b;
+	--text-muted: #6b6b74;
+	--accent: #3b5bdb;
+	--accent-contrast: #ffffff;
+	--accent-soft: #edf0fd;
+	--success: #0b8a63;
+	--success-soft: #e6f6f0;
+	--danger: #d32f2f;
+	--danger-soft: #fce9e9;
+	--focus: #3b5bdb;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--surface: #09090b;
+		--surface-sunken: #161618;
+		--surface-elevated: #18181b;
+		--border: #27272a;
+		--border-strong: #3f3f46;
+		--text: #fafafa;
+		--text-muted: #a1a1aa;
+		--accent: #8da2f4;
+		--accent-contrast: #0b1021;
+		--accent-soft: #1c2340;
+		--success: #38d9a9;
+		--success-soft: #11261f;
+		--danger: #ff8787;
+		--danger-soft: #2c1516;
+		--focus: #8da2f4;
+	}
+}
+
+@theme inline {
+	--font-sans:
+		'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+
+	--color-surface: var(--surface);
+	--color-surface-sunken: var(--surface-sunken);
+	--color-surface-elevated: var(--surface-elevated);
+	--color-border: var(--border);
+	--color-border-strong: var(--border-strong);
+	--color-text: var(--text);
+	--color-text-muted: var(--text-muted);
+	--color-accent: var(--accent);
+	--color-accent-contrast: var(--accent-contrast);
+	--color-accent-soft: var(--accent-soft);
+	--color-success: var(--success);
+	--color-success-soft: var(--success-soft);
+	--color-danger: var(--danger);
+	--color-danger-soft: var(--danger-soft);
+}
+
+html {
+	background: var(--surface);
+	color: var(--text);
+	font-family: var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.001ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.001ms !important;
+	}
+}

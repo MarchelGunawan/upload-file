@@ -1,0 +1,33 @@
+@host = http://localhost:5111
+
+### Upload batch (multipart) — kembalikan 202 + daftar uploadId
+POST {{host}}/api/uploads
+Content-Type: multipart/form-data; boundary=----b
+
+------b
+Content-Disposition: form-data; name="userId"
+
+11111111-1111-1111-1111-111111111111
+------b
+Content-Disposition: form-data; name="files"; filename="a.txt"
+Content-Type: text/plain
+
+isi file pertama
+------b
+Content-Disposition: form-data; name="files"; filename="b.txt"
+Content-Type: text/plain
+
+isi file kedua
+------b--
+
+### Status satu file
+GET {{host}}/api/uploads/00000000-0000-0000-0000-000000000000
+
+### Status agregat batch
+GET {{host}}/api/uploads/batch/00000000-0000-0000-0000-000000000000
+
+### Retry job yang failed
+POST {{host}}/api/uploads/00000000-0000-0000-0000-000000000000/retry
+
+### Restore: download + dekripsi
+GET {{host}}/api/files/00000000-0000-0000-0000-000000000000/download
