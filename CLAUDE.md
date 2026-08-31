@@ -66,7 +66,8 @@ UploadBackgroundWorker  (SemaphoreSlim = Upload:MaxParallelFiles)  → UploadPro
   │            → persist MetaData (WrapKey, FileHash, FileSize, StorageUrl, …)   status: Encrypting → Encrypted
   │  Upload  : GCS resumable — InitiateSession / QueryOffset (resume, TIDAK dari 0), loop chunk 256 KiB·kelipatan,
   │            persist GcsSessionUri + GcsCommittedOffset + Progress per chunk   status: Uploading
-  │  Finalize: set StorageUrl, hapus staging .src/.enc                            status: Completed (Progress=100)
+  │  Finalize: set StorageUrl, hapus staging .src (selalu); .enc dihapus atau     status: Completed (Progress=100)
+  │            dipindah ke Upload:RetainedPath bila Upload:RetainEncryptedFile=true
   │  Gagal   : retry sampai Upload:MaxAttempts (Polly utk HTTP/IO transient) → status: Failed + LastError
   │
   │  tiap transisi → RabbitMqUploadEventPublisher.PublishAsync  (fire-and-forget, DeliveryMode.Transient)
@@ -94,7 +95,7 @@ Langkah detail:
 9. **BE — bridge RabbitMQ → SignalR.** [UploadEventConsumer](backend/Services/Messaging/UploadEventConsumer.cs) (koneksi `gcs-progress-bridge`, queue exclusive/auto-delete bind `upload.*`) → [SignalRUploadProgressNotifier](backend/Hubs/SignalRUploadProgressNotifier.cs) map ke `UploadProgressNotification` → kirim ke grup `batch:{batchId}` sebagai event klien `uploadProgress`.
 10. **FE — konsumsi progress.** [progressHub.ts](frontend/src/lib/api/progressHub.ts): satu koneksi SignalR untuk semua batch. `#syncBatch` → `invoke('SubscribeBatch', batchId)` → masuk grup **lalu** balikin snapshot Postgres ([UploadStatusQuery](backend/Services/Upload/UploadStatusQuery.cs) → `BatchStatusResponse`). Event `uploadProgress` → [UploadManager](frontend/src/lib/stores/uploads.svelte.ts)`.#merge` (tolak event mundur/basi via `STATUS_RANK`). Hub putus > `HUB_FALLBACK_MS` → fallback polling `GET /api/uploads/batch/{batchId}` (interval beda saat tab hidden), tab kembali visible → `#resyncAll`. Semua item batch terminal → `#untrack`.
 11. **FE — retry.** `POST /api/uploads/{uploadId}/retry` → controller set status `Encrypted` (kalau `.enc` masih ada) atau `Queued`, reset `AttemptCount`, `EnqueueAsync` lagi. `409` kalau status bukan `failed` (FE perlakukan sebagai no-op).
-12. **Download / round-trip.** [FilesController](backend/Controllers/FilesController.cs) `GET /api/files/{uploadId}/download` (job harus `Completed`): `DownloadToFileAsync` amplop dari GCS → `DecryptAsync` (unwrap DEK pakai `private_key_8_2026.pem` + dekripsi AES-GCM + verifikasi SHA-256) → stream ke `Response.Body` dengan nama asli. FE cukup pakai `downloadUrl(uploadId)` sebagai `href`.
+12. **Download / round-trip.** [FilesController](backend/Controllers/FilesController.cs) `GET /api/files/{uploadId}/download` (job harus `Completed`): `DownloadToFileAsync` amplop dari GCS → `DecryptAsync` (unwrap DEK pakai `private_key_8_2026.pem` + dekripsi AES-GCM + verifikasi SHA-256) → stream ke `Response.Body` dengan nama asli. FE cukup pakai `downloadUrl(uploadId)` sebagai `href`. (Sumber unduhan tetap GCS, bukan file `.enc` yang mungkin dipertahankan lewat `Upload:RetainEncryptedFile`.)
 
 Status pipeline (enum [UploadStatus](backend/Model/Enums/UploadStatus.cs), dikirim lowercase ke FE):
 `queued` → `encrypting` → `encrypted` → `uploading` → `completed` | `failed`. Terminal: `completed`, `failed`.
@@ -217,6 +218,7 @@ Connection string Postgres, kredensial service account GCS + nama bucket, koneks
 - Progress di RabbitMQ adalah cache tampilan, bukan state otoritatif. Rekonsiliasi progress dari Postgres saat frontend reconnect (`SubscribeBatch` balikin snapshot; polling REST fallback).
 - `Storage:ResumableChunkSize` **wajib kelipatan 256 KiB** (di-validasi di constructor `GcsResumableUploader`, kalau tidak lempar saat start).
 - Batas FE ([frontend/src/lib/config.ts](frontend/src/lib/config.ts)) harus tetap mirror `Upload:*` di appsettings (`MaxBatchFiles`, `MaxFileSizeBytes`).
+- **Retensi file terenkripsi** (`Upload:RetainEncryptedFile`, default `false`; `Upload:RetainedPath`, default `staging/retained`). Saat Finalize: file `.src` (plaintext) **selalu** dihapus (`job.SrcPath` → `null`). File `.enc`: bila `RetainEncryptedFile=false` dihapus (`job.EncPath` → `null`); bila `true` dipindahkan (`File.Move`) ke `RetainedPath` dan `job.EncPath` di DB menunjuk lokasi retained itu setelah status `completed`. `RetainedPath` di Docker (`/app/staging/retained`) berada di bawah mount `/app/staging` → ikut named volume `backend-staging`, tidak perlu volume baru. Relokasi bersifat best-effort + idempoten: kegagalan tidak menggagalkan job (data aman di GCS, job sudah `Completed`). Retensi **tidak** berlaku untuk job `failed` — hanya jalur Finalize sukses. Validasi start-up: `RetainedPath` wajib diisi bila retensi aktif dan tidak boleh sama dengan `StagingPath`. Tidak ada janitor/TTL — pembersihan file retained di luar ruang lingkup saat ini.
 
 ## MCP
 

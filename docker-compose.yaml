@@ -80,6 +80,11 @@ services:
       Storage__EmulatorHost: ""
       Storage__Bucket: "experimantal_upload"
       Upload__StagingPath: "/app/staging"
+      # Retensi file .enc dimatikan secara default. Bila diaktifkan, file .enc dipindah
+      # ke RetainedPath yang berada di bawah mount /app/staging → ikut named volume
+      # backend-staging (tidak perlu volume baru).
+      Upload__RetainEncryptedFile: "false"
+      Upload__RetainedPath: "/app/staging/retained"
     volumes:
       # RSA PEM + service account JSON. Wajib ada di ./backend/Secret-Key/ pada host.
       - ./backend/Secret-Key:/app/Secret-Key:ro

@@ -34,7 +34,9 @@ Backend .NET 10
                     → persist MetaData
        2. Upload    GCS resumable, chunk 256 KiB·kelipatan
                     persist sessionUri + committed offset + progress / chunk
-       3. Finalize   status Completed, hapus staging
+       3. Finalize   status Completed
+                    .src (plaintext) selalu dihapus;
+                    .enc dihapus ATAU dipindah ke RetainedPath (tergantung config)
                           │
                           └─ tiap transisi → RabbitMQ exchange "uploads" (fire-and-forget)
                                      │
@@ -57,6 +59,7 @@ Detail alur langkah demi langkah ada di [CLAUDE.md → "Alur FE → BE"](CLAUDE.
 | Progress | RabbitMQ → SignalR (SSE + LongPolling, **tanpa WebSocket**) | Proxy frontend hanya meneruskan HTTP biasa, tidak upgrade WS |
 | Source of truth | Postgres (`UploadJob`) | Event RabbitMQ/SignalR = cache tampilan, boleh hilang |
 | Fan-out multi-instance | Tiap instance backend punya queue RabbitMQ exclusive sendiri | Tak perlu SignalR backplane (tapi SSE/LongPolling butuh sticky session — belum ditangani) |
+| Retensi `.enc` | Default hapus semua staging setelah `completed`; opsional pertahankan `.enc` di folder terpisah (`Upload:RetainEncryptedFile`) | Debug / re-upload manual tanpa enkripsi ulang. `.src` plaintext tetap selalu dihapus |
 
 ---
 
@@ -187,10 +190,15 @@ Semua section di-`Bind` dengan `ValidateOnStart`.
 | | `MaxBatchFiles` | `50` | |
 | | `ProgressEventMinIntervalMs` | `750` | throttle event `uploading` |
 | | `MaxAttempts` | `3` | retry otomatis sebelum `Failed` |
+| | `RetainEncryptedFile` | `false` | `true` = `.enc` tidak dihapus setelah upload sukses, dipindah ke `RetainedPath`. `.src` tetap dihapus |
+| | `RetainedPath` | `staging/retained` | tujuan `.enc` yang dipertahankan. **Wajib diisi & berbeda dari `StagingPath`** bila retensi aktif — kalau tidak, app gagal start ([DependencyInjection.cs:21-26](backend/Infrastructure/DependencyInjection.cs)) |
 
 Env var override (compose): pakai `__` sebagai pemisah, mis.
 `ConnectionStrings__DefaultConnection`, `Storage__EmulatorHost`, `RabbitMq__Uri`,
-`DisableHttpsRedirection=true` (kontainer HTTP-only).
+`DisableHttpsRedirection=true` (kontainer HTTP-only). Compose sudah menyetel
+`Upload__RetainEncryptedFile: "false"` + `Upload__RetainedPath: "/app/staging/retained"` —
+`RetainedPath` ada di bawah mount `/app/staging` sehingga ikut named volume `backend-staging`
+(tak perlu volume baru bila retensi diaktifkan).
 
 Batas frontend ada di [frontend/src/lib/config.ts](frontend/src/lib/config.ts) dan harus
 mirror `Upload:*` (`MAX_FILES`, `MAX_BYTES`). Allowlist tipe file: PDF, DOCX, XLSX, JPEG.
@@ -231,6 +239,11 @@ OpenAPI (Development): `GET /openapi/v1.json`.
   [backend/Services/Crypto/EncryptionEnvelope.cs](backend/Services/Crypto/EncryptionEnvelope.cs).
 - **Kunci & kredensial tidak di-commit** — `backend/Secret-Key/` di-mount ke kontainer,
   wajib disiapkan di host sebelum `docker compose up`.
+- **Staging plaintext selalu dihapus** — file `.src` dihapus di tahap Finalize begitu job
+  `completed` ([UploadProcessingService.cs:254-256](backend/Services/Upload/UploadProcessingService.cs)).
+  Bila `Upload:RetainEncryptedFile=true`, file `.enc` tetap tersimpan di disk server
+  (`RetainedPath`): isinya masih terenkripsi AES-256-GCM dengan DEK yang di-wrap RSA, jadi
+  tak berguna tanpa private key — tapi konsumsi disk jadi tanggungan operator (lihat Ketahanan).
 
 ---
 
@@ -246,6 +259,18 @@ OpenAPI (Development): `GET /openapi/v1.json`.
 - **FE fallback** — kalau hub SignalR putus > `HUB_FALLBACK_MS`, store beralih ke polling
   `GET /api/uploads/batch/{id}`; batch aktif disimpan di `localStorage` untuk rekonsiliasi
   setelah reload.
+- **Retensi `.enc` (opsional)** — bila `Upload:RetainEncryptedFile=true`, tahap Finalize
+  memindahkan `.enc` dari `StagingPath` ke `RetainedPath` alih-alih menghapusnya
+  ([UploadProcessingService.cs:269-312](backend/Services/Upload/UploadProcessingService.cs)).
+  Relokasi ini **best-effort + idempoten**: dibungkus try/catch (gagal pindah tak
+  menggagalkan job karena data sudah aman di GCS), dan aman dipanggil ulang saat
+  crash-restart lewat cek `File.Exists` + `File.Move`. Setelah `completed`,
+  `UploadJob.EncPath` menunjuk ke lokasi retained (atau `null` bila dihapus) — tanpa migrasi DB.
+  Hanya job yang mencapai `completed` yang diretensi; job `failed` yang menyisakan `.enc` di
+  staging = perilaku lama (tidak berubah).
+- **Tidak ada janitor / TTL otomatis** — file retained tidak pernah dibersihkan sendiri.
+  Mengaktifkan retensi = wajib pantau disk (hingga 5 GiB/file × 50 file/batch) dan bersihkan
+  `RetainedPath` secara manual.
 
 ---
 

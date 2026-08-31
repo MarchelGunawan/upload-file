@@ -17,7 +17,13 @@ public static class DependencyInjection
         services.AddOptions<EncryptionOptions>().Bind(config.GetSection(EncryptionOptions.SectionName)).ValidateOnStart();
         services.AddOptions<StorageOptions>().Bind(config.GetSection(StorageOptions.SectionName)).ValidateOnStart();
         services.AddOptions<RabbitMqOptions>().Bind(config.GetSection(RabbitMqOptions.SectionName)).ValidateOnStart();
-        services.AddOptions<UploadOptions>().Bind(config.GetSection(UploadOptions.SectionName)).ValidateOnStart();
+        services.AddOptions<UploadOptions>().Bind(config.GetSection(UploadOptions.SectionName))
+            .Validate(o => !o.RetainEncryptedFile || !string.IsNullOrWhiteSpace(o.RetainedPath),
+                "Upload:RetainedPath wajib diisi bila RetainEncryptedFile=true")
+            .Validate(o => string.IsNullOrWhiteSpace(o.RetainedPath) ||
+                           Path.GetFullPath(o.RetainedPath) != Path.GetFullPath(o.StagingPath),
+                "Upload:RetainedPath tidak boleh sama dengan Upload:StagingPath")
+            .ValidateOnStart();
 
         services.AddDbContext<AppDbContext>(o =>
             o.UseNpgsql(config.GetConnectionString("DefaultConnection")));

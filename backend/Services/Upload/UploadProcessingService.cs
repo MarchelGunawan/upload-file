@@ -251,8 +251,64 @@ public sealed class UploadProcessingService
 
         await PublishAsync(job, "completed");
 
+        // Plaintext .src selalu dihapus.
         TryDelete(job.SrcPath);
-        TryDelete(job.EncPath);
+        job.SrcPath = null;
+
+        // .enc: dipertahankan (dipindah ke RetainedPath) atau dihapus, tergantung config.
+        await RetainOrDeleteEncAsync(job, ct);
+
+        await SaveAsync(job, ct);
+    }
+
+    /// <summary>
+    /// Bila retensi dimatikan: hapus file .enc. Bila dinyalakan: pindahkan .enc ke RetainedPath.
+    /// Best-effort dan idempoten — job sudah Completed dan data aman di GCS, jadi kegagalan
+    /// relokasi tidak boleh menggagalkan job.
+    /// </summary>
+    private Task RetainOrDeleteEncAsync(UploadJob job, CancellationToken ct)
+    {
+        if (!_uploadOpt.RetainEncryptedFile)
+        {
+            TryDelete(job.EncPath);
+            job.EncPath = null;
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            var dest = Path.Combine(_uploadOpt.RetainedPath, $"{job.Id:N}.enc");
+            Directory.CreateDirectory(_uploadOpt.RetainedPath);
+            var destFull = Path.GetFullPath(dest);
+
+            if (File.Exists(dest))
+            {
+                // Target sudah final (mis. resume setelah relokasi sukses sebelumnya).
+                if (!string.IsNullOrEmpty(job.EncPath)
+                    && Path.GetFullPath(job.EncPath) != destFull
+                    && File.Exists(job.EncPath))
+                {
+                    TryDelete(job.EncPath);
+                }
+            }
+            else if (!string.IsNullOrEmpty(job.EncPath) && File.Exists(job.EncPath))
+            {
+                File.Move(job.EncPath, dest);
+            }
+            else
+            {
+                _logger.LogWarning("retained .enc hilang untuk {JobId} — dilewati (data aman di GCS)", job.Id);
+            }
+
+            if (File.Exists(dest))
+                job.EncPath = dest;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Gagal relokasi .enc yang dipertahankan untuk {JobId} — dilewati (data aman di GCS)", job.Id);
+        }
+
+        return Task.CompletedTask;
     }
 
     private async Task SaveAsync(UploadJob job, CancellationToken ct)

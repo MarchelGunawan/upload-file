@@ -19,4 +19,15 @@ public sealed class UploadOptions
 
     /// <summary>Maksimum percobaan otomatis sebelum job ditandai Failed permanen.</summary>
     public int MaxAttempts { get; set; } = 3;
+
+    /// <summary>
+    /// Bila true, file <c>.enc</c> tidak dihapus setelah upload GCS sukses;
+    /// dipindahkan ke <see cref="RetainedPath"/>. File <c>.src</c> (plaintext) tetap selalu dihapus.
+    /// </summary>
+    public bool RetainEncryptedFile { get; set; } = false;
+
+    /// <summary>
+    /// Folder tempat file <c>.enc</c> yang dipertahankan disimpan; harus berbeda dari <see cref="StagingPath"/>.
+    /// </summary>
+    public string RetainedPath { get; set; } = "staging/retained";
 }
